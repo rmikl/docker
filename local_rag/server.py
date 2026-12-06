@@ -207,13 +207,12 @@ async def rag_domains() -> dict:
     """List knowledge domains with chunk counts and pending candidate counts."""
     p = await pool()
     rows = await p.fetch(
-        """SELECT c.domain,
-                  COUNT(c.id) FILTER (WHERE c.id IS NOT NULL) AS chunks,
-                  COUNT(k.id) AS pending
+        """SELECT d.domain AS domain,
+                  (SELECT COUNT(*) FROM chunks c WHERE c.domain = d.domain) AS chunks,
+                  (SELECT COUNT(*) FROM candidates k
+                    WHERE k.domain = d.domain AND k.status = 'pending') AS pending
            FROM (SELECT unnest($1::text[]) AS domain) d
-           LEFT JOIN chunks c ON c.domain = d.domain
-           LEFT JOIN candidates k ON k.domain = d.domain AND k.status = 'pending'
-           GROUP BY d.domain ORDER BY d.domain""",
+           ORDER BY d.domain""",
         list(DOMAINS),
     )
     return {r["domain"]: {"chunks": r["chunks"], "pending_candidates": r["pending"]} for r in rows}

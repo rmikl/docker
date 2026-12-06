@@ -78,11 +78,15 @@ SCHEMA_DDL = [
         domain TEXT NOT NULL DEFAULT 'homelab-core',
         source TEXT NOT NULL DEFAULT '',
         content TEXT NOT NULL,
+        meta JSONB NOT NULL DEFAULT '{{}}'::jsonb,
         review_note TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         reviewed_at TIMESTAMPTZ
     )""",
     "CREATE INDEX IF NOT EXISTS candidates_status_idx ON candidates (status)",
+    # idempotent migrations for already-deployed tables
+    "ALTER TABLE candidates ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}'::jsonb",
+    "ALTER TABLE chunks ADD COLUMN IF NOT EXISTS meta JSONB NOT NULL DEFAULT '{}'::jsonb",
 ]
 
 
@@ -91,6 +95,28 @@ def _check_domain(domain: str) -> str:
     if d not in DOMAINS:
         raise ValueError(f"unknown domain '{domain}'; valid: {', '.join(DOMAINS)}")
     return d
+
+
+def _norm_str_list(vals: Optional[list[str]]) -> list[str]:
+    """Trim, drop empties, dedupe case-insensitively (keep first spelling)."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for v in vals or []:
+        v = (v or "").strip()
+        if v and v.lower() not in seen:
+            seen.add(v.lower())
+            out.append(v)
+    return out
+
+
+def _build_meta(technologies: Optional[list[str]], repos: Optional[list[str]],
+                mcp_servers: Optional[list[str]]) -> dict:
+    """Structured breadcrumb metadata stored alongside every fact."""
+    return {
+        "technologies": _norm_str_list(technologies),
+        "repos": _norm_str_list(repos),
+        "mcp_servers": _norm_str_list(mcp_servers),
+    }
 
 
 _pool_lock = asyncio.Lock()
@@ -179,7 +205,7 @@ async def rag_search(query: str, domain: Optional[str] = None, limit: int = 5) -
     qvec = (await embed([query]))[0]
     p = await pool()
     rows = await p.fetch(
-        """SELECT id, domain, source, content,
+        """SELECT id, domain, source, content, meta,
                   1 - (embedding <=> $1::vector) AS score
            FROM chunks
            WHERE ($2::text IS NULL OR domain = $2)
@@ -197,6 +223,7 @@ async def rag_search(query: str, domain: Optional[str] = None, limit: int = 5) -
             "source": r["source"],
             "score": round(float(r["score"]), 4),
             "content": r["content"],
+            "meta": json.loads(r["meta"]) if r["meta"] else {},
         }
         for r in rows
     ]
@@ -219,7 +246,10 @@ async def rag_domains() -> dict:
 
 
 @mcp.tool
-async def rag_stage(content: str, domain: str = "homelab-core", source: str = "") -> dict:
+async def rag_stage(content: str, domain: str = "homelab-core", source: str = "",
+                    technologies: Optional[list[str]] = None,
+                    repos: Optional[list[str]] = None,
+                    mcp_servers: Optional[list[str]] = None) -> dict:
     """Stage a knowledge candidate for human review (does NOT publish it).
 
     Writes to the review queue only. A human must approve via rag_decide
@@ -230,6 +260,11 @@ async def rag_stage(content: str, domain: str = "homelab-core", source: str = ""
         content: the fact/knowledge text (self-contained, no secrets).
         domain: one of the valid domains (see rag_domains).
         source: origin reference, e.g. 'incident-2026-12-05' or a doc path.
+        technologies: tech the fact concerns, e.g.
+            ["trident", "qnap-csi", "iscsi", "chap"].
+        repos: repository breadcrumbs as "repo@path", e.g.
+            ["rmikl/argo-local@apps/infra/rag/", "rmikl/docker@local_rag/"].
+        mcp_servers: mcpproxy servers involved, e.g. ["kubernetes", "ssh"].
 
     Returns:
         {candidate_id, status} — show this to the user for approval.
@@ -238,12 +273,14 @@ async def rag_stage(content: str, domain: str = "homelab-core", source: str = ""
     content = (content or "").strip()
     if not content:
         raise ValueError("content must not be empty")
+    meta = _build_meta(technologies, repos, mcp_servers)
     p = await pool()
     row = await p.fetchrow(
-        "INSERT INTO candidates (domain, source, content) VALUES ($1, $2, $3) RETURNING id",
+        "INSERT INTO candidates (domain, source, content, meta) VALUES ($1, $2, $3, $4::jsonb) RETURNING id",
         dom,
         (source or "").strip(),
         content,
+        json.dumps(meta),
     )
     log.info("staged candidate %d domain=%s", row["id"], dom)
     return {"candidate_id": row["id"], "status": "pending", "next": "show to user; approve via rag_decide"}
@@ -262,7 +299,7 @@ async def rag_list_candidates(status: str = "pending", limit: int = MAX_REVIEW_L
     limit = max(1, min(int(limit), MAX_REVIEW_LIMIT))
     p = await pool()
     rows = await p.fetch(
-        """SELECT id, status, domain, source, content, review_note, created_at, reviewed_at
+        """SELECT id, status, domain, source, content, meta, review_note, created_at, reviewed_at
            FROM candidates WHERE status = $1::text
            ORDER BY id LIMIT $2""",
         status,
@@ -275,6 +312,7 @@ async def rag_list_candidates(status: str = "pending", limit: int = MAX_REVIEW_L
             "domain": r["domain"],
             "source": r["source"],
             "content": r["content"],
+            "meta": json.loads(r["meta"]) if r["meta"] else {},
             "review_note": r["review_note"],
             "created_at": r["created_at"].isoformat(),
             "reviewed_at": r["reviewed_at"].isoformat() if r["reviewed_at"] else None,
@@ -302,7 +340,7 @@ async def rag_decide(candidate_id: int, decision: str, note: str = "") -> dict:
     async with p.acquire() as conn:
         async with conn.transaction():
             row = await conn.fetchrow(
-                "SELECT id, status, domain, source, content FROM candidates WHERE id = $1 FOR UPDATE",
+                "SELECT id, status, domain, source, content, meta FROM candidates WHERE id = $1 FOR UPDATE",
                 candidate_id,
             )
             if row is None:
@@ -312,12 +350,13 @@ async def rag_decide(candidate_id: int, decision: str, note: str = "") -> dict:
             if dec == "approve":
                 vec = (await embed([row["content"]]))[0]
                 await conn.execute(
-                    """INSERT INTO chunks (domain, source, content, embedding)
-                       VALUES ($1, $2, $3, $4::vector)""",
+                    """INSERT INTO chunks (domain, source, content, embedding, meta)
+                       VALUES ($1, $2, $3, $4::vector, $5::jsonb)""",
                     row["domain"],
                     row["source"],
                     row["content"],
                     json.dumps(vec),
+                    row["meta"] if row["meta"] else "{}",
                 )
             await conn.execute(
                 """UPDATE candidates SET status = $2, review_note = $3, reviewed_at = now()

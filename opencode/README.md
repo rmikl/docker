@@ -35,3 +35,10 @@ test before merging).
    Doppler `AI_OC_BASIC_AUTH_HTPASSWD`).
 2. opencode's own server password (`OPENCODE_SERVER_PASSWORD`) — the web UI
    asks for it on first connect ("use password").
+
+## Pipeline note
+
+Master builds only build dirs changed by the push (see
+`pipelines/build.yaml` — the old "rebuild everything on master" behaviour
+filled the agent disk). This file doubles as the harmless touch that makes
+a pipeline-only commit also (re)build this image when needed.

@@ -39,8 +39,13 @@ jobs:
           if [ "$BUILD_SOURCEBRANCHNAME" != "master" ]; then
             CHANGED_DIRS=$(git diff --name-only origin/master HEAD | cut -d'/' -f1 | sort -u)
           else
-            # On master, consider all Dockerfile directories
-            CHANGED_DIRS=$DOCKER_DIRS
+            # Master builds ONLY the dirs touched by the pushed commit(s)
+            # (diff vs the previous master commit). The old behaviour
+            # (CHANGED_DIRS=$DOCKER_DIRS) rebuilt EVERY image on EVERY
+            # master push — the layer churn filled the agent disk and
+            # killed builds 768-771 with "No space left on device"
+            # (Dec 6 + Dec 8). PR builds already worked this way.
+            CHANGED_DIRS=$(git diff --name-only HEAD~1 HEAD | cut -d'/' -f1 | sort -u)
           fi
 
           # Identify directories to build

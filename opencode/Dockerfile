@@ -43,10 +43,12 @@ RUN mkdir -p -m 755 /etc/apt/keyrings && \
     apt-get install -y --no-install-recommends gh && \
     rm -rf /var/lib/apt/lists/*
 
-# opencode via the official installer, pinned. Installs to $HOME/.opencode/bin
-# (HOME=/root at build time); move to /usr/local/bin so the binary is baked
-# into the image (no ~100-200 MB re-download on every pod start).
-RUN curl -fsSL https://opencode.ai/install | bash -s -- --version "${OPENCODE_VERSION}" --no-modify-path && \
+# opencode via the official V2 installer (opencode.ai/install is the legacy
+# v1 installer and REJECTS 2.x versions — build 772 died on exactly that).
+# Resolves @opencode/cli-linux-x64@2.4.5 from npm. Installs to
+# $HOME/.opencode/bin (HOME=/root at build time); move to /usr/local/bin so
+# the binary is baked into the image (no re-download on every pod start).
+RUN curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "${OPENCODE_VERSION}" --no-modify-path && \
     mv /root/.opencode/bin/opencode /usr/local/bin/opencode && \
     opencode --version
 

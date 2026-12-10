@@ -1,0 +1,155 @@
+# robert — "Swiss Army Knife" toolbox container for the plajster cluster,
+# meant to sit next to the opencode container (same user model: robert,
+# uid 1000, HOME=/home/robert).
+#
+# Base: debian:bookworm-slim, built amd64-only by the [Infra] Docker pipeline
+# (repos/docker/pipelines/build.yaml -> Docker Hub rmikl/toolbox:1.0.<BUILDID>).
+# debian:bookworm-slim matches the glibc baseline the other images in this
+# repo assume.
+#
+# Purpose: k8s/gitops debug + scripting box (kubectl, helm, kustomize,
+# argocd, stern, kubeconform, yq, sops, uv + python venv) with a non-root
+# sshd on :2222 — publickey auth ONLY (key seeded from a mounted secret by
+# entrypoint.sh, host keys generated at runtime under /tmp). Secrets never
+# live in the image.
+FROM debian:bookworm-slim
+
+# Tool versions pinned here; bump deliberately (ArgoCD/GitOps parity matters).
+ARG KUBECTL_VERSION=v1.36.3
+ARG HELM_VERSION=v3.22.2
+ARG KUSTOMIZE_VERSION=v5.8.3
+ARG ARGOCD_VERSION=v3.6.6
+ARG STERN_VERSION=1.35.0
+ARG KUBECONFORM_VERSION=v0.8.0
+ARG YQ_VERSION=v4.54.3
+ARG SOPS_VERSION=v3.13.3
+ARG UV_VERSION=0.13.14
+
+# Core tooling for shell work, networking, ssh and python.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+      bash ca-certificates curl wget gnupg git jq \
+      openssh-client openssh-server rsync \
+      dnsutils iputils-ping traceroute mtr-tiny iproute2 netcat-openbsd \
+      nmap openssl httpie postgresql-client sqlite3 \
+      ripgrep fd-find procps tree diffutils patch vim-tiny \
+      unzip tar gzip zstd age python3 python3-venv python3-pip && \
+    rm -rf /var/lib/apt/lists/* && \
+    ln -sf /usr/bin/fdfind /usr/local/bin/fd
+
+# gh CLI + Doppler CLI from their official apt repos (pattern per
+# opencode/Dockerfile).
+RUN mkdir -p -m 755 /etc/apt/keyrings && \
+    curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+      -o /etc/apt/keyrings/githubcli-archive-keyring.gpg && \
+    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+      > /etc/apt/sources.list.d/github-cli.list && \
+    curl -fsSL https://packages.doppler.com/public/cli/gpg.DE2A7741A397C129.key \
+      | gpg --dearmor -o /usr/share/keyrings/doppler-archive-keyring.gpg && \
+    echo "deb [signed-by=/usr/share/keyrings/doppler-archive-keyring.gpg] https://packages.doppler.com/public/cli/deb/debian any-version main" \
+      > /etc/apt/sources.list.d/doppler-cli.list && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends gh doppler && \
+    rm -rf /var/lib/apt/lists/*
+
+# kubectl (+ sha256 verification).
+RUN curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" -o /usr/local/bin/kubectl && \
+    curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl.sha256" -o /tmp/kubectl.sha256 && \
+    echo "$(cat /tmp/kubectl.sha256)  /usr/local/bin/kubectl" | sha256sum -c - && \
+    chmod 0755 /usr/local/bin/kubectl && \
+    rm -f /tmp/kubectl.sha256
+
+# helm
+RUN curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" -o /tmp/helm.tar.gz && \
+    tar -xzf /tmp/helm.tar.gz -C /tmp linux-amd64/helm && \
+    install -m 0755 /tmp/linux-amd64/helm /usr/local/bin/helm && \
+    rm -rf /tmp/helm.tar.gz /tmp/linux-amd64
+
+# kustomize
+RUN curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2F${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz" -o /tmp/kustomize.tar.gz && \
+    tar -xzf /tmp/kustomize.tar.gz -C /tmp kustomize && \
+    install -m 0755 /tmp/kustomize /usr/local/bin/kustomize && \
+    rm -rf /tmp/kustomize.tar.gz /tmp/kustomize
+
+# argocd
+RUN curl -fsSL "https://github.com/argoproj/argo-cd/releases/download/${ARGOCD_VERSION}/argocd-linux-amd64" -o /usr/local/bin/argocd && \
+    chmod 0755 /usr/local/bin/argocd
+
+# stern
+RUN curl -fsSL "https://github.com/stern/stern/releases/download/v${STERN_VERSION}/stern_${STERN_VERSION}_linux_amd64.tar.gz" -o /tmp/stern.tar.gz && \
+    tar -xzf /tmp/stern.tar.gz -C /tmp stern && \
+    install -m 0755 /tmp/stern /usr/local/bin/stern && \
+    rm -rf /tmp/stern.tar.gz /tmp/stern
+
+# kubeconform
+RUN curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" -o /tmp/kubeconform.tar.gz && \
+    tar -xzf /tmp/kubeconform.tar.gz -C /tmp kubeconform && \
+    install -m 0755 /tmp/kubeconform /usr/local/bin/kubeconform && \
+    rm -rf /tmp/kubeconform.tar.gz /tmp/kubeconform
+
+# yq
+RUN curl -fsSL "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64" -o /usr/local/bin/yq && \
+    chmod 0755 /usr/local/bin/yq
+
+# sops
+RUN curl -fsSL "https://github.com/getsops/sops/releases/download/${SOPS_VERSION}/sops-${SOPS_VERSION}.linux.amd64" -o /usr/local/bin/sops && \
+    chmod 0755 /usr/local/bin/sops
+
+# uv + uvx
+RUN curl -fsSL "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" -o /tmp/uv.tar.gz && \
+    tar -xzf /tmp/uv.tar.gz -C /tmp && \
+    install -m 0755 /tmp/uv-x86_64-unknown-linux-gnu/uv /usr/local/bin/uv && \
+    install -m 0755 /tmp/uv-x86_64-unknown-linux-gnu/uvx /usr/local/bin/uvx && \
+    rm -rf /tmp/uv.tar.gz /tmp/uv-x86_64-unknown-linux-gnu
+
+# Python venv with the usual scripting/automation libs (no system pip installs).
+RUN python3 -m venv /opt/venv && \
+    /opt/venv/bin/pip install --no-cache-dir --upgrade pip && \
+    /opt/venv/bin/pip install --no-cache-dir \
+      pyyaml ruamel.yaml kubernetes requests httpx "psycopg[binary]" \
+      jsonschema jinja2 pydantic paramiko rich
+
+# Non-root user mirroring the local ~/robert layout.
+# usermod -p '*': unlock account for pubkey auth with UsePAM no (password login
+# stays impossible; default '!' in /etc/shadow makes sshd reject pubkeys).
+# /run/sshd: privilege separation dir required by OpenSSH on Debian (normally
+# created by systemd-tmpfiles, absent in container images).
+RUN groupadd --gid 1000 robert && \
+    useradd --uid 1000 --gid robert --create-home --shell /bin/bash robert && \
+    usermod -p '*' robert && \
+    mkdir -p /home/robert/robert/shared /home/robert/robert/repos /home/robert/.ssh /run/sshd && \
+    chmod 0755 /home/robert /run/sshd && \
+    chmod 0700 /home/robert/.ssh && \
+    chown -R robert:robert /home/robert /opt/venv
+
+COPY sshd_config_toolbox /etc/ssh/sshd_config_toolbox
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+# Explicit chmod rather than relying on the git-recorded file mode (same trap
+# as opencode/Dockerfile).
+RUN chmod 0755 /usr/local/bin/entrypoint.sh
+
+# Smoke-test: every key binary answers a version flag.
+RUN kubectl version --client && \
+    helm version && \
+    kustomize version && \
+    argocd version --client && \
+    stern --version && \
+    kubeconform -v && \
+    yq --version && \
+    sops --version && \
+    uv --version && \
+    gh --version && \
+    doppler --version && \
+    /opt/venv/bin/python3 -c "import yaml, ruamel.yaml, kubernetes, requests, httpx, psycopg, jsonschema, jinja2, pydantic, paramiko, rich"
+
+USER robert
+WORKDIR /home/robert/robert
+
+ENV HOME=/home/robert \
+    PATH=/opt/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    LANG=C.UTF-8 \
+    GIT_TERMINAL_PROMPT=0
+
+EXPOSE 2222
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

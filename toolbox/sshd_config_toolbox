@@ -1,0 +1,26 @@
+# Non-root sshd for the toolbox container: publickey auth only, host keys
+# generated at runtime under /tmp (see entrypoint.sh).
+Port 2222
+ListenAddress 0.0.0.0
+HostKey /tmp/ssh_host_keys/ssh_host_ed25519_key
+PidFile /tmp/sshd.pid
+AuthorizedKeysFile /home/robert/.ssh/authorized_keys
+
+PermitRootLogin no
+AllowUsers robert
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+UsePAM no
+PermitUserEnvironment yes
+
+AllowAgentForwarding no
+AllowTcpForwarding yes
+X11Forwarding no
+
+PrintMotd no
+StrictModes yes
+ClientAliveInterval 60
+ClientAliveCountMax 3
+
+Subsystem sftp /usr/lib/openssh/sftp-server

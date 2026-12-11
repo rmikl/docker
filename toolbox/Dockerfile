@@ -11,10 +11,15 @@
 # argocd, stern, kubeconform, yq, sops, uv + python venv) with a non-root
 # sshd on :2222 — publickey auth ONLY (key seeded from a mounted secret by
 # entrypoint.sh, host keys generated at runtime under /tmp). Secrets never
-# live in the image.
+# live in the image. Also an Android build toolchain (JDK 17 + cmdline-tools
+# + platform 35 + build-tools 35.0.0; no NDK, no CMake, no emulator) for
+# Kotlin/Compose builds (e.g. linking the sherpa-onnx AAR).
 FROM debian:bookworm-slim
 
 # Tool versions pinned here; bump deliberately (ArgoCD/GitOps parity matters).
+# Android cmdline-tools pinned by build number (dl.google.com zip is versioned
+# by build, "latest" alias always tracks this one build).
+ARG ANDROID_CMDLINE_TOOLS_BUILD=13114758
 ARG KUBECTL_VERSION=v1.36.3
 ARG HELM_VERSION=v3.22.2
 ARG KUSTOMIZE_VERSION=v5.8.3
@@ -33,7 +38,8 @@ RUN apt-get update && \
       dnsutils iputils-ping traceroute mtr-tiny iproute2 netcat-openbsd \
       nmap openssl httpie postgresql-client sqlite3 \
       ripgrep fd-find procps tree diffutils patch vim-tiny \
-      unzip tar gzip zstd age python3 python3-venv python3-pip && \
+      unzip tar gzip bzip2 zstd zip age python3 python3-venv python3-pip \
+      openjdk-17-jdk libstdc++6 zlib1g && \
     rm -rf /var/lib/apt/lists/* && \
     ln -sf /usr/bin/fdfind /usr/local/bin/fd
 
@@ -109,18 +115,37 @@ RUN python3 -m venv /opt/venv && \
       pyyaml ruamel.yaml kubernetes requests httpx "psycopg[binary]" \
       jsonschema jinja2 pydantic paramiko rich
 
+# Android SDK toolchain (JDK 17 already installed above; no NDK, no CMake,
+# no emulator — only what a Kotlin/Compose + sherpa-onnx AAR build needs).
+# sdkmanager writes under /opt, so this whole layer runs as root BEFORE the
+# non-root user is created; ownership is handed over in the user layer below.
+# (~200-300 MB on disk after install; no leftover zip in the layer. The
+# cmdline-tools zip has no 'latest' dir — it always unpacks to
+# 'cmdline-tools', hence the mv to the sdkmanager-pinned layout.)
+RUN mkdir -p /opt/android-sdk/cmdline-tools && \
+    curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-${ANDROID_CMDLINE_TOOLS_BUILD}_latest.zip" \
+      -o /tmp/cmdline-tools.zip && \
+    unzip -q /tmp/cmdline-tools.zip -d /tmp && \
+    mv /tmp/cmdline-tools /opt/android-sdk/cmdline-tools/latest && \
+    rm -f /tmp/cmdline-tools.zip && \
+    yes | /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --licenses && \
+    yes | /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager \
+      "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
 # Non-root user mirroring the local ~/robert layout.
 # usermod -p '*': unlock account for pubkey auth with UsePAM no (password login
 # stays impossible; default '!' in /etc/shadow makes sshd reject pubkeys).
 # /run/sshd: privilege separation dir required by OpenSSH on Debian (normally
 # created by systemd-tmpfiles, absent in container images).
+# /opt/android-sdk: SDK dirs land here as root; hand them to robert so he
+# can sdkmanager-install extra packages at runtime.
 RUN groupadd --gid 1000 robert && \
     useradd --uid 1000 --gid robert --create-home --shell /bin/bash robert && \
     usermod -p '*' robert && \
     mkdir -p /home/robert/robert/shared /home/robert/robert/repos /home/robert/.ssh /run/sshd && \
     chmod 0755 /home/robert /run/sshd && \
     chmod 0700 /home/robert/.ssh && \
-    chown -R robert:robert /home/robert /opt/venv
+    chown -R robert:robert /home/robert /opt/venv /opt/android-sdk
 
 COPY sshd_config_toolbox /etc/ssh/sshd_config_toolbox
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
@@ -140,15 +165,24 @@ RUN kubectl version --client && \
     uv --version && \
     gh --version && \
     doppler --version && \
+    java -version && \
+    /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --version && \
     /opt/venv/bin/python3 -c "import yaml, ruamel.yaml, kubernetes, requests, httpx, psycopg, jsonschema, jinja2, pydantic, paramiko, rich"
 
 USER robert
 WORKDIR /home/robert/robert
 
+# Java/Android toolchain env. GRADLE_USER_HOME sits on the shared PVC
+# (opencode-shared, RWX SMB), so the Gradle dependency cache survives pod
+# restarts and stays warm across runs.
 ENV HOME=/home/robert \
-    PATH=/opt/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 \
+    ANDROID_HOME=/opt/android-sdk \
+    ANDROID_SDK_ROOT=/opt/android-sdk \
+    GRADLE_USER_HOME=/home/robert/robert/shared/.cache/gradle \
     LANG=C.UTF-8 \
-    GIT_TERMINAL_PROMPT=0
+    GIT_TERMINAL_PROMPT=0 \
+    PATH=/opt/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools
 
 EXPOSE 2222
 

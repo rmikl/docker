@@ -23,12 +23,19 @@ cp "$SECRETS_SRC" /home/robert/.ssh/authorized_keys
 chmod 600 /home/robert/.ssh/authorized_keys
 
 # 3. Per-user environment (PermitUserEnvironment yes in sshd config).
+#    SSH sessions get their ENV from this file — sshd does not inherit the
+#    container ENV (Dockerfile ENV covers only PID-1-spawned processes).
 #    Values of secrets (GH_TOKEN) are passed through, never echoed.
 {
-    echo 'PATH=/opt/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
+    echo 'PATH=/opt/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools'
     echo 'HOME=/home/robert'
     echo 'LANG=C.UTF-8'
     echo 'GIT_TERMINAL_PROMPT=0'
+    echo 'JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64'
+    echo 'ANDROID_HOME=/opt/android-sdk'
+    echo 'ANDROID_SDK_ROOT=/opt/android-sdk'
+    # Gradle cache lives on the shared PVC (opencode-shared) so it survives pod restarts.
+    echo 'GRADLE_USER_HOME=/home/robert/robert/shared/.cache/gradle'
     for var in KUBERNETES_SERVICE_HOST KUBERNETES_SERVICE_PORT \
                KUBERNETES_SERVICE_PORT_HTTPS GH_TOKEN; do
         if [ -n "${!var:-}" ]; then
@@ -48,7 +55,12 @@ git config --global safe.directory "*"
 # 4b. Interactive shell profile (so `tb` / `toolbox` drops into a clear prompt
 #     with /opt/venv/bin on PATH).
 cat > /home/robert/.bashrc <<'EOF'
-export PATH="/opt/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+export PATH="/opt/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools"
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+export ANDROID_HOME=/opt/android-sdk
+export ANDROID_SDK_ROOT=/opt/android-sdk
+# Gradle cache lives on the shared PVC (opencode-shared) so it survives pod restarts.
+export GRADLE_USER_HOME=/home/robert/robert/shared/.cache/gradle
 export PS1='\[\e[1;36m\][toolbox \w]\$\[\e[0m\] '
 alias ll='ls -la'
 alias k='kubectl'

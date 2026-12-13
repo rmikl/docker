@@ -20,6 +20,9 @@
 #   LABEL_SELECTOR  (optional) default vaultwarden-sync/enabled=true
 #   ITEM_PREFIX     (optional) default k8s/
 #   DRY_RUN         (optional) "true" = log only, do not write to Bitwarden
+#   STRICT          (optional) "true" = exit 1 when any sync error occurred
+#                             (default: soft-fail, exit 0; errors are logged
+#                             so the job never hits BackoffLimitExceeded)
 
 set -euo pipefail
 
@@ -117,12 +120,15 @@ for ns in $ns_list; do
         errors=$((errors+1))
       fi
     else
-      if bw create item "$encoded" >/dev/null 2>&1; then
+      # Capture bw output so a rejected create (e.g. item in trash / collection
+      # restriction) surfaces the real API error instead of being silenced.
+      create_err=""
+      if ! create_err=$(bw create item "$encoded" 2>&1); then
+        log "ERROR creating $item_name: $create_err"
+        errors=$((errors+1))
+      else
         log "CREATED $item_name"
         created=$((created+1))
-      else
-        log "ERROR creating $item_name"
-        errors=$((errors+1))
       fi
     fi
   done <<< "$secret_names"
@@ -130,4 +136,8 @@ done
 
 bw logout >/dev/null 2>&1 || true
 log "Done: total=$total created=$created updated=$updated skipped=$skipped errors=$errors"
-[ "$errors" -eq 0 ] || exit 1
+if [ "$errors" -gt 0 ] && [ "${STRICT:-false}" = "true" ]; then
+  log "STRICT=true: failing job due to $errors error(s)"
+  exit 1
+fi
+exit 0

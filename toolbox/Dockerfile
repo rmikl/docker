@@ -68,7 +68,7 @@ RUN apt-get update && \
       sshpass lsb-release apt-transport-https \
       htop iotop sysstat lsof strace ltrace gdb bc \
       tmux screen shellcheck moreutils ncdu zsh bash-completion colordiff \
-      tcpdump ngrep iperf3 iftop nethogs bmon vnstat whois ipcalc \
+      tcpdump ngrep socat iperf3 iftop nethogs bmon vnstat whois ipcalc \
       ethtool pciutils dmidecode lm-sensors smartmontools hdparm \
       smbclient cifs-utils nfs-common wireguard-tools && \
     rm -rf /var/lib/apt/lists/*

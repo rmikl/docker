@@ -200,10 +200,10 @@ RUN kubectl version --client && \
     doppler --version && \
     java -version && \
     /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --version && \
-    /opt/venv/bin/python3 -c "import yaml, ruamel.yaml, kubernetes, requests, httpx, psycopg, jsonschema, jinja2, pydantic, paramiko, rich, boto3, docker, redis, sqlalchemy, pandas, numpy, scapy, dnspython, azure.identity, azure.mgmt.resource, msal, typer, loguru, pytest" && \
+    /opt/venv/bin/python3 -c "import yaml, ruamel.yaml, kubernetes, requests, httpx, psycopg, jsonschema, jinja2, pydantic, paramiko, rich, boto3, docker, redis, sqlalchemy, pandas, numpy, scapy, dns, azure.identity, azure.mgmt.resource, msal, typer, loguru, pytest" && \
     az version && \
     sshpass -V && \
-    for b in tcpdump htop iotop sar lsof strace socat smbclient iperf3 ncdu tmux; do command -v "$b" >/dev/null || exit 1; done
+    for b in tcpdump htop iotop lsof strace socat smbclient iperf3 ncdu tmux; do command -v "$b" >/dev/null || exit 1; done
 
 USER robert
 WORKDIR /home/robert/robert

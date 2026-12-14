@@ -8,7 +8,8 @@
 # repo assume.
 #
 # Purpose: k8s/gitops debug + scripting box (kubectl, helm, kustomize,
-# argocd, stern, kubeconform, yq, sops, uv + python venv) with a non-root
+# argocd, stern, kubeconform, yq, sops, uv + python venv with a broad
+# library set, sshpass, Azure CLI, full network/diagnostic toolkit) with a non-root
 # sshd on :2222 — publickey auth ONLY (key seeded from a mounted secret by
 # entrypoint.sh, host keys generated at runtime under /tmp). Secrets never
 # live in the image. Also an Android build toolchain (JDK 17 + cmdline-tools
@@ -56,6 +57,32 @@ RUN mkdir -p -m 755 /etc/apt/keyrings && \
       > /etc/apt/sources.list.d/doppler-cli.list && \
     apt-get update && \
     apt-get install -y --no-install-recommends gh doppler && \
+    rm -rf /var/lib/apt/lists/*
+
+# Extended on-call toolkit: ssh password auth, traffic capture, system and
+# storage diagnostics, SMB/CIFS + NFS for NAS debugging, VPN keys. No
+# credentials are baked in — sshpass must get the password at runtime from
+# the operator (SSH_ASKPASS / stdin), never from an image layer.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+      sshpass lsb-release apt-transport-https \
+      htop iotop sysstat lsof strace ltrace gdb bc \
+      tmux screen shellcheck moreutils ncdu zsh bash-completion colordiff \
+      tcpdump ngrep iperf3 iftop nethogs bmon vnstat whois ipcalc \
+      ethtool pciutils dmidecode lm-sensors smartmontools hdparm \
+      smbclient cifs-utils nfs-common wireguard-tools && \
+    rm -rf /var/lib/apt/lists/*
+
+# Azure CLI (az) from Microsoft's official apt repo — needed for Azure
+# DevOps / Entra work. Repo is keyed by Microsoft's GPG key; no tokens here.
+RUN . /etc/os-release && \
+    curl -fsSL https://packages.microsoft.com/keys/microsoft.asc \
+      | gpg --dearmor -o /etc/apt/keyrings/microsoft.gpg && \
+    chmod 0644 /etc/apt/keyrings/microsoft.gpg && \
+    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/azure-cli/ ${VERSION_CODENAME} main" \
+      > /etc/apt/sources.list.d/azure-cli.list && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends azure-cli && \
     rm -rf /var/lib/apt/lists/*
 
 # kubectl (+ sha256 verification).
@@ -113,7 +140,14 @@ RUN python3 -m venv /opt/venv && \
     /opt/venv/bin/pip install --no-cache-dir --upgrade pip && \
     /opt/venv/bin/pip install --no-cache-dir \
       pyyaml ruamel.yaml kubernetes requests httpx "psycopg[binary]" \
-      jsonschema jinja2 pydantic paramiko rich
+      jsonschema jinja2 pydantic paramiko rich \
+      boto3 docker redis sqlalchemy alembic pymongo \
+      pandas numpy scapy dnspython netaddr cryptography pyjwt msal \
+      azure-identity azure-core azure-mgmt-core azure-mgmt-resource \
+      azure-mgmt-compute azure-mgmt-containerregistry azure-mgmt-kubernetes \
+      azure-storage-blob azure-keyvault-secrets \
+      typer click loguru tenacity tabulate python-dateutil pytz croniter \
+      deepdiff xmltodict jsonpath-ng pytest ruff
 
 # Android SDK toolchain (JDK 17 already installed above; no NDK, no CMake,
 # no emulator — only what a Kotlin/Compose + sherpa-onnx AAR build needs).
@@ -167,7 +201,10 @@ RUN kubectl version --client && \
     doppler --version && \
     java -version && \
     /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --version && \
-    /opt/venv/bin/python3 -c "import yaml, ruamel.yaml, kubernetes, requests, httpx, psycopg, jsonschema, jinja2, pydantic, paramiko, rich"
+    /opt/venv/bin/python3 -c "import yaml, ruamel.yaml, kubernetes, requests, httpx, psycopg, jsonschema, jinja2, pydantic, paramiko, rich, boto3, docker, redis, sqlalchemy, pandas, numpy, scapy, dnspython, azure.identity, azure.mgmt.resource, msal, typer, loguru, pytest" && \
+    az version && \
+    sshpass -V && \
+    for b in tcpdump htop iotop sar lsof strace socat smbclient iperf3 ncdu tmux; do command -v "$b" >/dev/null || exit 1; done
 
 USER robert
 WORKDIR /home/robert/robert

@@ -75,11 +75,10 @@ RUN apt-get update && \
 
 # Azure CLI (az) from Microsoft's official apt repo — needed for Azure
 # DevOps / Entra work. Repo is keyed by Microsoft's GPG key; no tokens here.
-RUN . /etc/os-release && \
-    curl -fsSL https://packages.microsoft.com/keys/microsoft.asc \
+RUN curl -fsSL https://packages.microsoft.com/keys/microsoft.asc \
       | gpg --dearmor -o /etc/apt/keyrings/microsoft.gpg && \
     chmod 0644 /etc/apt/keyrings/microsoft.gpg && \
-    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/azure-cli/ ${VERSION_CODENAME} main" \
+    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/azure-cli/ bookworm main" \
       > /etc/apt/sources.list.d/azure-cli.list && \
     apt-get update && \
     apt-get install -y --no-install-recommends azure-cli && \
@@ -144,7 +143,7 @@ RUN python3 -m venv /opt/venv && \
       boto3 docker redis sqlalchemy alembic pymongo \
       pandas numpy scapy dnspython netaddr cryptography pyjwt msal \
       azure-identity azure-core azure-mgmt-core azure-mgmt-resource \
-      azure-mgmt-compute azure-mgmt-containerregistry azure-mgmt-kubernetes \
+      azure-mgmt-compute azure-mgmt-containerregistry \
       azure-storage-blob azure-keyvault-secrets \
       typer click loguru tenacity tabulate python-dateutil pytz croniter \
       deepdiff xmltodict jsonpath-ng pytest ruff

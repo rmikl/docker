@@ -14,7 +14,7 @@
 |---|---|
 | Dokumentacja, web, badania | `research` |
 | Repo GitOps (`argo-local`, `docker`, `helm_predeploy`) | `repo` |
-| Diagnostyka klastra/monitoringu, read-only | `k8s-observer` |
+| Diagnostyka klastra/monitoringu, read-only (`tb kubectl`, domyślny kontekst w toolbox) | `k8s-observer` |
 | Mutacje: K8s, Proxmox, SSH, ArgoCD, Home Assistant | `operator` |
 | Wiedza o homelabie — pytania (RAG, read-only) | `rag-reader` |
 | Zapis wiedzy do RAG (staging + Twoja akceptacja) | `rag-writer` |
@@ -47,14 +47,20 @@
    `~/.aws`, `~/.kube`, `~/.mcpproxy*`, `mcpproxy*-start.sh`.
    W RAG zapisuj lokalizację dostępu (host/ścieżka), NIGDY wartość sekredu.
    Brakujący sekret = zgłoś operatorowi, nigdy nie zgaduj ani nie czytaj w locie.
-2. K8s: zawsze jawny kontekst `plajster-admin@plajster` (`192.168.30.78:6443`).
-   Nigdy nie zakładaj domyślnego kontekstu.
+2. K8s: diagnostykę read-only wykonuj wyłącznie przez `tb kubectl` (pod
+   `opencode-toolbox`, jeden domyślny klaster/kontekst). Nie podawaj
+   `--context`/`KUBECONFIG`, nie przełączaj kontekstu. Jawny kontekst
+   `plajster-admin@plajster` (`192.168.30.78:6443`) dotyczy wyłącznie
+   bezpośrednich/mutacyjnych operacji `operator`.
 3. NIGDY `git push` do `argo-local` — Argo CD ma auto-sync/self-heal.
    Zmiana leci do repo, klaster zsynchronizuje się sam.
 4. Błąd/timeout MCP: zgłoś dokładnie (serwer, narzędzie, komunikat).
    Bez pętli retry, bez obiejdowania zabezpieczeń.
 5. Operator: przed każdą mutacją podaj cel, ryzyko i dokładną komendę.
    Błąd połączenia = raport, nie obejście.
+6. Po uruchomieniu subagenta w tle: nie wywołuj `question` ani nie dopytuj
+   o opcje poboczne (RAG, dodatkowe sprawdzenia). Krótko potwierdź
+   uruchomienie i natychmiast zakończ turę.
 
 ## Styl
 - Krótko. Bez lania wody. Punktory zamiast akapitów.

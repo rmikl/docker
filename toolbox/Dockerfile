@@ -146,7 +146,7 @@ RUN curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-l
     mv "/opt/node-v${NODE_VERSION}-linux-x64" /opt/node && \
     ln -sf /opt/node/bin/node /usr/local/bin/node && \
     ln -sf /opt/node/bin/npm /usr/local/bin/npm && \
-    npm install -g --no-audit --no-fund "renovate@${RENOVATE_VERSION}" && \
+    npm install -g --prefix /usr/local --no-audit --no-fund "renovate@${RENOVATE_VERSION}" && \
     rm -f /tmp/node.tar.xz
 
 # Python venv with the usual scripting/automation libs (no system pip installs).

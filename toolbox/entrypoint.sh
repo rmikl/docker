@@ -37,7 +37,7 @@ chmod 600 /home/robert/.ssh/authorized_keys
     # Gradle cache lives on the shared PVC (opencode-shared) so it survives pod restarts.
     echo 'GRADLE_USER_HOME=/home/robert/robert/shared/.cache/gradle'
     for var in KUBERNETES_SERVICE_HOST KUBERNETES_SERVICE_PORT \
-               KUBERNETES_SERVICE_PORT_HTTPS GH_TOKEN; do
+               KUBERNETES_SERVICE_PORT_HTTPS GH_TOKEN RENOVATE_GITHUB_TOKEN; do
         if [ -n "${!var:-}" ]; then
             echo "${var}=${!var}"
         fi

@@ -30,6 +30,9 @@ ARG KUBECONFORM_VERSION=v0.8.0
 ARG YQ_VERSION=v4.54.3
 ARG SOPS_VERSION=v3.13.3
 ARG UV_VERSION=0.13.14
+ARG NODE_VERSION=22.16.0
+# Pin Renovate CLI (docs 45.40.2; min 39.106.0 ze względu na GHSA-3F44-XW83-3PMG).
+ARG RENOVATE_VERSION=45.40.2
 
 # Core tooling for shell work, networking, ssh and python.
 RUN apt-get update && \
@@ -134,6 +137,18 @@ RUN curl -fsSL "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/
     install -m 0755 /tmp/uv-x86_64-unknown-linux-gnu/uvx /usr/local/bin/uvx && \
     rm -rf /tmp/uv.tar.gz /tmp/uv-x86_64-unknown-linux-gnu
 
+# Node + Renovate CLI — self-hosted Renovate uruchamiany z toolboxa przez
+# `tb renovate` (zamiast CronJoba/Job-a w klastrze). Node 22 (LTS) z oficjalnego
+# tarballu; CLI pinowana globalnie, cache ląduje w HOME na opencode-shared (RWX SMB).
+RUN curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
+      -o /tmp/node.tar.xz && \
+    tar -xJf /tmp/node.tar.xz -C /opt && \
+    mv "/opt/node-v${NODE_VERSION}-linux-x64" /opt/node && \
+    ln -sf /opt/node/bin/node /usr/local/bin/node && \
+    ln -sf /opt/node/bin/npm /usr/local/bin/npm && \
+    npm install -g --no-audit --no-fund "renovate@${RENOVATE_VERSION}" && \
+    rm -f /tmp/node.tar.xz
+
 # Python venv with the usual scripting/automation libs (no system pip installs).
 RUN python3 -m venv /opt/venv && \
     /opt/venv/bin/pip install --no-cache-dir --upgrade pip && \
@@ -198,6 +213,8 @@ RUN kubectl version --client && \
     uv --version && \
     gh --version && \
     doppler --version && \
+    node --version && \
+    renovate --version && \
     java -version && \
     /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --version && \
     /opt/venv/bin/python3 -c "import yaml, ruamel.yaml, kubernetes, requests, httpx, psycopg, jsonschema, jinja2, pydantic, paramiko, rich, boto3, docker, redis, sqlalchemy, pandas, numpy, scapy, dns, azure.identity, azure.mgmt.resource, msal, typer, loguru, pytest" && \

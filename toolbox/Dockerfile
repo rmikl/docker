@@ -37,7 +37,7 @@ ARG RENOVATE_VERSION=45.40.2
 # Core tooling for shell work, networking, ssh and python.
 RUN apt-get update && \
     apt-get install -y --no-install-recommends \
-      bash ca-certificates curl wget gnupg git jq \
+      bash ca-certificates curl wget gnupg git jq yamllint \
       openssh-client openssh-server rsync \
       dnsutils iputils-ping traceroute mtr-tiny iproute2 netcat-openbsd \
       nmap openssl httpie postgresql-client sqlite3 \
@@ -130,6 +130,24 @@ RUN curl -fsSL "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/
 RUN curl -fsSL "https://github.com/getsops/sops/releases/download/${SOPS_VERSION}/sops-${SOPS_VERSION}.linux.amd64" -o /usr/local/bin/sops && \
     chmod 0755 /usr/local/bin/sops
 
+# trivy — k8s/IaC/image scanning. Single .deb from the GitHub release
+# (baked into the layer; the vuln DB is downloaded at runtime to ~/.cache/trivy,
+# which sits on the shared PVC and stays warm across runs).
+ARG TRIVY_VERSION=0.77.0
+RUN curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.deb" \
+      -o /tmp/trivy.deb && \
+    dpkg -i /tmp/trivy.deb && \
+    rm -f /tmp/trivy.deb
+
+# opencode CLI via the official V2 installer — same pattern/pin as
+# docker/opencode/Dockerfile (opencode.ai/install is the legacy v1 installer
+# and REJECTS 2.x versions). Installs to $HOME/.opencode/bin (HOME=/root at
+# build time); move to /usr/local/bin so the binary is baked into the image.
+ARG OPENCODE_VERSION=2.4.5
+RUN curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "${OPENCODE_VERSION}" --no-modify-path && \
+    mv /root/.opencode/bin/opencode /usr/local/bin/opencode && \
+    opencode --version
+
 # uv + uvx
 RUN curl -fsSL "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" -o /tmp/uv.tar.gz && \
     tar -xzf /tmp/uv.tar.gz -C /tmp && \
@@ -210,6 +228,9 @@ RUN kubectl version --client && \
     kubeconform -v && \
     yq --version && \
     sops --version && \
+    yamllint --version && \
+    trivy --version && \
+    opencode --version && \
     uv --version && \
     gh --version && \
     doppler --version && \

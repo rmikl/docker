@@ -76,16 +76,14 @@ RUN apt-get update && \
       smbclient cifs-utils nfs-common wireguard-tools && \
     rm -rf /var/lib/apt/lists/*
 
-# Azure CLI (az) from Microsoft's official apt repo — needed for Azure
-# DevOps / Entra work. Repo is keyed by Microsoft's GPG key; no tokens here.
-RUN curl -fsSL https://packages.microsoft.com/keys/microsoft.asc \
-      | gpg --dearmor -o /etc/apt/keyrings/microsoft.gpg && \
-    chmod 0644 /etc/apt/keyrings/microsoft.gpg && \
-    echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/azure-cli/ bookworm main" \
-      > /etc/apt/sources.list.d/azure-cli.list && \
-    apt-get update && \
-    apt-get install -y --no-install-recommends azure-cli && \
-    rm -rf /var/lib/apt/lists/*
+# Azure CLI (az) — NOT baked in: the deb costs ~640 MB on disk, too heavy for
+# a Jenkins sidecar image. If az is needed at runtime, install it on demand:
+#   curl -fsSL https://packages.microsoft.com/keys/microsoft.asc \
+#     | gpg --dearmor -o /etc/apt/keyrings/microsoft.gpg && \
+#     echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/microsoft.gpg] https://packages.microsoft.com/repos/azure-cli/ bookworm main" \
+#       > /etc/apt/sources.list.d/azure-cli.list && \
+#     apt-get update && apt-get install -y --no-install-recommends azure-cli
+# (Azure DevOps REST is also reachable with curl + AZURE_DEVOPS_TOKEN.)
 
 # kubectl (+ sha256 verification).
 RUN curl -fsSL "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl" -o /usr/local/bin/kubectl && \
@@ -239,7 +237,6 @@ RUN kubectl version --client && \
     java -version && \
     /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --version && \
     /opt/venv/bin/python3 -c "import yaml, ruamel.yaml, kubernetes, requests, httpx, psycopg, jsonschema, jinja2, pydantic, paramiko, rich, boto3, docker, redis, sqlalchemy, pandas, numpy, scapy, dns, azure.identity, azure.mgmt.resource, msal, typer, loguru, pytest" && \
-    az version && \
     sshpass -V && \
     for b in tcpdump htop lsof strace socat smbclient iperf3 ncdu tmux; do command -v "$b" >/dev/null || { echo "brak binarki: $b" >&2; exit 1; }; done
 

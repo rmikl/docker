@@ -33,6 +33,10 @@ ARG UV_VERSION=0.13.14
 ARG NODE_VERSION=22.16.0
 # Pin Renovate CLI (docs 45.40.2; min 39.106.0 ze względu na GHSA-3F44-XW83-3PMG).
 ARG RENOVATE_VERSION=45.40.2
+# jenkins-lint (jenkinsci, MIT, Rust static musl amd64) — używany przez Etap 0
+# Jenkinsfile CI (lint samej procedury deklaratywnej). Asset x86_64 musl zweryfikowany
+# 2026-12-20 (release v2.4.4, HTTP 200).
+ARG JENKINS_LINT_VERSION=v2.4.4
 
 # Core tooling for shell work, networking, ssh and python.
 RUN apt-get update && \
@@ -146,6 +150,14 @@ RUN curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "${OPENCODE
     mv /root/.opencode/bin/opencode /usr/local/bin/opencode && \
     opencode --version
 
+# jenkins-lint — statyczny binarz Rust (musl) bez zależności runtime.
+# Single URL, wykrywa aktualny asset przez redirect do właściwego tagu.
+RUN curl -fsSL "https://github.com/jenkinsci/jenkins-lint/releases/download/${JENKINS_LINT_VERSION}/jenkins-lint-x86_64-unknown-linux-musl.tar.gz" \
+      -o /tmp/jenkins-lint.tar.gz && \
+    tar -xzf /tmp/jenkins-lint.tar.gz -C /tmp jenkins-lint && \
+    install -m 0755 /tmp/jenkins-lint /usr/local/bin/jenkins-lint && \
+    rm -f /tmp/jenkins-lint.tar.gz /tmp/jenkins-lint
+
 # uv + uvx
 RUN curl -fsSL "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" -o /tmp/uv.tar.gz && \
     tar -xzf /tmp/uv.tar.gz -C /tmp && \
@@ -225,6 +237,7 @@ RUN kubectl version --client && \
     stern --version && \
     kubeconform -v && \
     yq --version && \
+    jenkins-lint --version && \
     sops --version && \
     yamllint --version && \
     trivy --version && \

@@ -27,6 +27,7 @@ ARG KUSTOMIZE_VERSION=v5.8.3
 ARG ARGOCD_VERSION=v3.6.6
 ARG STERN_VERSION=1.35.0
 ARG KUBECONFORM_VERSION=v0.8.0
+ARG TALOSCTL_VERSION=v1.15.0
 ARG YQ_VERSION=v4.54.3
 ARG SOPS_VERSION=v3.13.3
 ARG UV_VERSION=0.13.14
@@ -132,6 +133,11 @@ RUN curl -fsSL "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/
 RUN curl -fsSL "https://github.com/getsops/sops/releases/download/${SOPS_VERSION}/sops-${SOPS_VERSION}.linux.amd64" -o /usr/local/bin/sops && \
     chmod 0755 /usr/local/bin/sops
 
+# talosctl — klient Talos (diagnostyka węzłów: dmesg/logs/service/read-only).
+# Wersja spięta z klastrem (Talos v1.15.0). Oficjalny binarny release amd64.
+RUN curl -fsSL "https://github.com/siderolabs/talos/releases/download/${TALOSCTL_VERSION}/talosctl-linux-amd64" -o /usr/local/bin/talosctl && \
+    chmod 0755 /usr/local/bin/talosctl
+
 # trivy — k8s/IaC/image scanning. Single .deb from the GitHub release
 # (baked into the layer; the vuln DB is downloaded at runtime to ~/.cache/trivy,
 # which sits on the shared PVC and stays warm across runs).
@@ -236,6 +242,7 @@ RUN kubectl version --client && \
     argocd version --client && \
     stern --version && \
     kubeconform -v && \
+    talosctl version --client --short && \
     yq --version && \
     jenkins-lint --version && \
     sops --version && \

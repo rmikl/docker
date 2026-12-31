@@ -56,6 +56,15 @@ RUN curl -fsSL "https://github.com/grafana/mcp-grafana/releases/download/v${MCP_
     chmod 0755 /usr/local/bin/mcp-grafana && \
     mcp-grafana --help >/dev/null
 
+# siderolabs-mcp-server — oficjalny MCP Sidero Labs (Talos/Omni/Image Factory).
+# Backend Talos (direct) czyta talosconfig z TALOSCONFIG (mount w podzie),
+# domyślna polityka serwera jest read-only (talos_get/logs/dmesg/services...).
+ARG TALOS_MCP_VERSION=v0.3.0
+RUN curl -fsSL "https://github.com/siderolabs/mcp-server/releases/download/${TALOS_MCP_VERSION}/siderolabs-mcp-server-linux-amd64" \
+      -o /usr/local/bin/siderolabs-mcp-server && \
+    chmod 0755 /usr/local/bin/siderolabs-mcp-server && \
+    siderolabs-mcp-server --help >/dev/null
+
 # Config (ConfigMap mount) + writable data dir (activity log, telemetry id).
 ENV MCPPROXY_CONFIG=/etc/mcpproxy/mcp_config.json \
     MCPPROXY_DATA_DIR=/data

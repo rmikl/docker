@@ -31,6 +31,10 @@ chmod 600 /home/robert/.ssh/authorized_keys
     echo 'HOME=/home/robert'
     echo 'LANG=C.UTF-8'
     echo 'GIT_TERMINAL_PROMPT=0'
+    echo 'GIT_AUTHOR_NAME=rmikl'
+    echo 'GIT_AUTHOR_EMAIL=robert.miklas@protonmail.com'
+    echo 'GIT_COMMITTER_NAME=rmikl'
+    echo 'GIT_COMMITTER_EMAIL=robert.miklas@protonmail.com'
     echo 'JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64'
     echo 'ANDROID_HOME=/opt/android-sdk'
     echo 'ANDROID_SDK_ROOT=/opt/android-sdk'
@@ -46,8 +50,8 @@ chmod 600 /home/robert/.ssh/authorized_keys
 chmod 600 /home/robert/.ssh/environment
 
 # 4. Idempotent git config (HOME is /home/robert for user robert).
-git config --global user.name "robert"
-git config --global user.email "robert@localhost"
+git config --global user.name "rmikl"
+git config --global user.email "robert.miklas@protonmail.com"
 git config --global credential.helper ""
 git config --global core.fileMode false
 git config --global safe.directory "*"

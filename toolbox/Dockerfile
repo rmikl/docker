@@ -8,7 +8,7 @@
 # repo assume.
 #
 # Purpose: k8s/gitops debug + scripting box (kubectl, helm, kustomize,
-# argocd, stern, kubeconform, yq, sops, uv + python venv with a broad
+# argocd, stern, kubeconform, yq, sops, terraform, uv + python venv with a broad
 # library set, sshpass, Azure CLI, full network/diagnostic toolkit) with a non-root
 # sshd on :2222 — publickey auth ONLY (key seeded from a mounted secret by
 # entrypoint.sh, host keys generated at runtime under /tmp). Secrets never
@@ -28,6 +28,7 @@ ARG ARGOCD_VERSION=v3.6.6
 ARG STERN_VERSION=1.35.0
 ARG KUBECONFORM_VERSION=v0.8.0
 ARG TALOSCTL_VERSION=v1.15.0
+ARG TERRAFORM_VERSION=1.17.3
 ARG YQ_VERSION=v4.54.3
 ARG SOPS_VERSION=v3.13.3
 ARG UV_VERSION=0.13.14
@@ -138,6 +139,13 @@ RUN curl -fsSL "https://github.com/getsops/sops/releases/download/${SOPS_VERSION
 RUN curl -fsSL "https://github.com/siderolabs/talos/releases/download/${TALOSCTL_VERSION}/talosctl-linux-amd64" -o /usr/local/bin/talosctl && \
     chmod 0755 /usr/local/bin/talosctl
 
+# terraform — IaC dla repo infrastructure (LXC/proxy; unzip jest w warstwie apt).
+RUN curl -fsSL "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip" \
+      -o /tmp/terraform.zip && \
+    unzip -q /tmp/terraform.zip -d /tmp/terraform && \
+    install -m 0755 /tmp/terraform/terraform /usr/local/bin/terraform && \
+    rm -rf /tmp/terraform.zip /tmp/terraform
+
 # trivy — k8s/IaC/image scanning. Single .deb from the GitHub release
 # (baked into the layer; the vuln DB is downloaded at runtime to ~/.cache/trivy,
 # which sits on the shared PVC and stays warm across runs).
@@ -243,6 +251,7 @@ RUN kubectl version --client && \
     stern --version && \
     kubeconform -v && \
     talosctl version --client --short && \
+    terraform version && \
     yq --version && \
     jenkins-lint --version && \
     sops --version && \
@@ -273,6 +282,10 @@ ENV HOME=/home/robert \
     GRADLE_USER_HOME=/home/robert/robert/shared/.cache/gradle \
     LANG=C.UTF-8 \
     GIT_TERMINAL_PROMPT=0 \
+    GIT_AUTHOR_NAME=rmikl \
+    GIT_AUTHOR_EMAIL=robert.miklas@protonmail.com \
+    GIT_COMMITTER_NAME=rmikl \
+    GIT_COMMITTER_EMAIL=robert.miklas@protonmail.com \
     PATH=/opt/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools
 
 EXPOSE 2222
